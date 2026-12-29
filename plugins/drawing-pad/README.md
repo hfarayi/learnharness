@@ -50,10 +50,12 @@ LH_DATA_DIR="$trial/data" LH_AUTH_FILE="$trial/auth.json" \
   LH_DRAW_PAD_HOST=192.168.1.23 LH_DRAW_PAD_PORT=47930 npm run dev
 ```
 
-Open `http://localhost:3000` on the laptop, choose **Draw → Pair iPad**, and
-scan the code with the iPad Camera. Keep the laptop's pad open and the same
-session active. **End pairing** or closing the pad revokes the code. For a
-same-laptop smoke test, use `LH_DRAW_PAD_HOST=127.0.0.1` and open **Open companion
+Open `http://localhost:3000` on the laptop and choose **Draw**. Use **Pin to
+side** before pairing so you can keep the composer and pad open together.
+Choose **Pair iPad** and scan the code with the iPad Camera. Keep the pad open
+and the same session active. **End pairing** or closing the pad revokes the
+code. Once the ink appears on the laptop, it is ready to submit from that
+session. For a same-laptop smoke test, use `LH_DRAW_PAD_HOST=127.0.0.1` and open **Open companion
 pad** in a second window. The trial uses an empty provider-key file. Use the
 fork's model settings to configure a vision-capable model for a real submission.
 
