@@ -46,7 +46,7 @@ else {
     }
     sheets.update(state, board.history);
     if (!mounted) {
-      mounted = mountSheet(container, { ui }, sheets, state, undefined, controller.signal);
+      mounted = mountSheet(container, { ui }, sheets, state, undefined, controller.signal, undefined, true);
       mounted.setLive(liveInk(client), { width: paper.viewportWidth, height: paper.viewportHeight });
     }
   }, message => {

@@ -1,7 +1,7 @@
 import type { PluginButtonProps, PluginFrontendContext, PluginSessionViewInput, PluginWidgetHandle } from "learnharness-plugin-api";
 import { captureBackground } from "./capture.ts";
 import { frame } from "./abort.ts";
-import { PEN, ERASER, HAND, UNDO } from "./icons.ts";
+import { PEN, ERASER, HAND, UNDO, ZOOM_OUT, ZOOM_IN } from "./icons.ts";
 import { referenceFor, mountReference } from "./reference.ts";
 import { referenceBounds, viewOrigin } from "./geometry.ts";
 import { paintSegment, paintStroke, paintStrokes, strokeBounds, visibleStrokes, visibleUnderEraser, type Point, type Stroke } from "./strokes.ts";
@@ -26,7 +26,7 @@ export interface MountedSheet {
   viewportSize(): { width: number; height: number };
 }
 export function mountSheet(container: HTMLElement, ctx: { ui: Pick<PluginFrontendContext["ui"], "mountButton" | "mountMarkdown"> }, sheets: Sheets, state: SessionSheet,
-  input: PluginSessionViewInput | undefined, signal: AbortSignal, pair?: () => void): MountedSheet {
+  input: PluginSessionViewInput | undefined, signal: AbortSignal, pair?: () => void, cameraTools = false): MountedSheet {
   const root = document.createElement("div"); root.className = "drawing-pad-root";
   const toolbar = document.createElement("div"); toolbar.className = "drawing-pad-tools";
   toolbar.setAttribute("role", "group");
@@ -43,9 +43,9 @@ export function mountSheet(container: HTMLElement, ctx: { ui: Pick<PluginFronten
   const buttons: PluginWidgetHandle<PluginButtonProps>[] = [];
   let disposed = false, preparing = !state.draft, active: Stroke | undefined, activeDraftId: number | undefined;
   let pointerId: number | undefined, liveStart: number | undefined;
+  let pointerType: string | undefined;
   let live: LiveInk | undefined, sharedSize: { width: number; height: number } | undefined;
   let zoom = 1;
-  let pencilLift = -Infinity;
   const touches = new Map<number, { x: number; y: number }>();
   let panDrag: { x: number; y: number; pan: SessionSheet["pan"]; rightButton: boolean } | undefined;
   let preparation: AbortController | undefined, failure: string | undefined;
@@ -94,6 +94,10 @@ export function mountSheet(container: HTMLElement, ctx: { ui: Pick<PluginFronten
   const undo = toolButton("Undo", refocus(undoHistory, () => !canUndo()), UNDO);
   const clear = toolButton("Clear", refocus(() => { if (canClear()) { if (live) live.clear(); else sheets.clear(state); } }, () => !canClear()));
   if (pair) toolButton("Pair iPad", pair);
+  if (cameraTools) {
+    toolButton("Zoom out", () => zoomCenter(1 / 1.25), ZOOM_OUT);
+    toolButton("Zoom in", () => zoomCenter(1.25), ZOOM_IN);
+  }
   const sent = new Map<PluginWidgetHandle<PluginButtonProps>, Partial<PluginButtonProps>>();
   const setButton = (handle: PluginWidgetHandle<PluginButtonProps>, props: Pick<PluginButtonProps, "variant" | "disabled">) => {
     const last = sent.get(handle);
@@ -234,28 +238,35 @@ export function mountSheet(container: HTMLElement, ctx: { ui: Pick<PluginFronten
     else if (active.tool === "eraser") syncInk();
     renderChrome();
   };
+  function zoomAt(requested: number, x: number, y: number, dx = 0, dy = 0) {
+    if (!state.draft) return;
+    const rect = canvas.getBoundingClientRect();
+    const next = Math.max(0.25, Math.min(8, requested)), ratio = next / zoom;
+    zoom = next;
+    sheets.setPan(state, {
+      x: state.pan.x * ratio + (1 - ratio) * (x - rect.width / 2) + dx,
+      y: state.pan.y * ratio + (1 - ratio) * (y - rect.height / 2) + dy,
+    });
+  }
+  function zoomCenter(factor: number) {
+    if (pointerId !== undefined) return;
+    zoomAt(zoom * factor, canvas.clientWidth / 2, canvas.clientHeight / 2);
+  }
   const touchPosition = ({ clientX: x, clientY: y }: PointerEvent) => ({ x, y });
   function moveTouch(event: PointerEvent) {
     const before = touches.get(event.pointerId);
     if (!before || !state.draft || pointerId !== undefined) return;
     const after = touchPosition(event);
     const other = [...touches].find(([id]) => id !== event.pointerId)?.[1];
-    let x = after.x - before.x, y = after.y - before.y;
+    const x = after.x - before.x, y = after.y - before.y;
     if (other) {
       const distance = Math.hypot(before.x - other.x, before.y - other.y);
       if (distance > 4) {
         const rect = canvas.getBoundingClientRect();
-        const { origin } = camera(rect.width, rect.height);
-        const next = Math.max(0.25, Math.min(8, zoom * Math.hypot(after.x - other.x, after.y - other.y) / distance));
-        const ratio = next / zoom;
-        x = x / 2 + (1 - ratio) * ((before.x + other.x) / 2 - rect.left - origin.x);
-        y = y / 2 + (1 - ratio) * ((before.y + other.y) / 2 - rect.top - origin.y);
-        const size = sharedSize ?? { width: rect.width, height: rect.height };
-        const base = viewOrigin(size.width, size.height, { x: 0, y: 0 }, state.draft.height);
-        const fit = Math.min(rect.width / size.width, rect.height / size.height);
-        x -= (base.x - size.width / 2) * fit * (next - zoom);
-        y -= (base.y - size.height / 2) * fit * (next - zoom);
-        zoom = next;
+        zoomAt(zoom * Math.hypot(after.x - other.x, after.y - other.y) / distance,
+          (before.x + other.x) / 2 - rect.left, (before.y + other.y) / 2 - rect.top, x / 2, y / 2);
+        touches.set(event.pointerId, after);
+        return;
       }
     }
     touches.set(event.pointerId, after);
@@ -264,32 +275,47 @@ export function mountSheet(container: HTMLElement, ctx: { ui: Pick<PluginFronten
   const down = (event: PointerEvent) => {
     if (event.pointerType === "touch") {
       event.preventDefault();
-      if (event.isTrusted && state.draft && pointerId === undefined && performance.now() - pencilLift > 250 && touches.size < 2 &&
-          Math.max(event.width, event.height) < 48) {
+      // Touch already receives implicit pointer capture. Safari can reject
+      // explicit capture while transitioning from a Pencil contact.
+      if (event.isTrusted && state.draft && pointerId === undefined && touches.size < 2 &&
+          (state.tool === "hand" || Math.max(event.width, event.height) < 64))
         touches.set(event.pointerId, touchPosition(event));
-        canvas.setPointerCapture(event.pointerId);
-      }
       return;
     }
     const rightButton = event.pointerType === "mouse" && event.button === 2;
-    if (preparing || failure || !state.draft || pointerId !== undefined ||
+    if (preparing || failure || !state.draft ||
       (event.pointerType !== "pen" && event.button !== 0 && !rightButton)) return;
+    if (pointerId !== undefined) {
+      // A fresh pen contact can arrive after Safari drops the previous release.
+      if (event.pointerType !== "pen" || pointerType !== "pen") return;
+      flush();
+      if (pointerId !== event.pointerId && canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+      pointerId = undefined;
+    }
     event.preventDefault(); viewport.focus({ preventScroll: true });
     // Snapshot each button before locking the gesture: after Clear, Undo is
     // available but Clear is not. Pressure gaps may commit ink before release.
     toolbar.toggleAttribute("data-undo-gesture-lock", canUndo());
     toolbar.toggleAttribute("data-clear-gesture-lock", canClear());
     touches.clear();
-    pointerId = event.pointerId; canvas.setPointerCapture(event.pointerId);
+    pointerId = event.pointerId; pointerType = event.pointerType;
+    try { canvas.setPointerCapture(event.pointerId); }
+    catch (error) {
+      // Safari can dispatch pen input before it reports an active pointer.
+      if (event.pointerType !== "pen" || !(error instanceof DOMException) || error.name !== "NotFoundError") throw error;
+    }
     if (rightButton || state.tool === "hand") {
       panDrag = { x: event.clientX, y: event.clientY, pan: state.pan, rightButton }; render();
     }
-    else if (event.pointerType !== "pen" || event.pressure > 0) { measure(); start(event); }
+    else if (event.pointerType !== "pen" || event.pressure > 0 || (live && event.buttons !== 0)) {
+      measure(); start(event);
+    }
     else renderChrome();
   };
   const move = (event: PointerEvent) => {
     if (event.pointerType === "touch") { moveTouch(event); return; }
     if (preparing || failure || !state.draft || pointerId !== event.pointerId) return;
+    if (event.pointerType === "pen" && !event.buttons && !event.pressure) { finish(event); return; }
     if (panDrag) {
       // Releasing Right while another mouse button is held emits pointermove,
       // not pointerup. End this gesture before any unheld movement can pan.
@@ -320,7 +346,8 @@ export function mountSheet(container: HTMLElement, ctx: { ui: Pick<PluginFronten
   };
   const finish = (event: PointerEvent) => {
     if (event.pointerType === "touch") { touches.delete(event.pointerId); return; }
-    if (pointerId !== event.pointerId) return;
+    if (pointerId !== event.pointerId ||
+      (event.type === "lostpointercapture" && canvas.hasPointerCapture(event.pointerId))) return;
     if (panDrag && event.type === "pointerup" && event.pointerType !== "pen") sheets.setPan(state,
       { x: panDrag.pan.x + event.clientX - panDrag.x, y: panDrag.pan.y + event.clientY - panDrag.y });
     if (active && event.type === "pointerup" && event.pointerType !== "pen") {
@@ -329,8 +356,7 @@ export function mountSheet(container: HTMLElement, ctx: { ui: Pick<PluginFronten
       if (active.tool === "pen" && active === livePainted && state.draft) paintSegment(inkContext(), active.points.at(-1)!, next, state.draft.color);
       if (live && liveStart !== undefined) live.points(liveStart, [next]); else active.points.push(next);
     }
-    if (event.pointerType === "pen") pencilLift = performance.now();
-    flush(); pointerId = undefined;
+    flush(); pointerId = undefined; pointerType = undefined;
     toolbar.removeAttribute("data-undo-gesture-lock");
     toolbar.removeAttribute("data-clear-gesture-lock");
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
@@ -344,6 +370,7 @@ export function mountSheet(container: HTMLElement, ctx: { ui: Pick<PluginFronten
   canvas.addEventListener("pointerdown", down, { signal });
   canvas.addEventListener("pointermove", move, { signal });
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) canvas.addEventListener(name, finish, { signal });
+  for (const name of ["pointerup", "pointercancel"] as const) root.ownerDocument.addEventListener(name, finish, { signal });
   canvas.addEventListener("contextmenu", event => event.preventDefault(), { signal });
   viewport.addEventListener("wheel", event => event.preventDefault(), { signal, passive: false });
   const changed = (reason: PublishReason) => {

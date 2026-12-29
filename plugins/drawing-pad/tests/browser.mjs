@@ -281,6 +281,55 @@ try {
   await stylus.detach(); await button("Undo"); assert.equal(await ink(), 0); await button("Undo"); assert.equal(await ink(), originalPen);
   group("zero-pressure hover and held/released stylus eraser preserve complete-stroke Undo");
 
+  const rapidPen = await page.createCDPSession();
+  await button("Clear");
+  await run(() => document.querySelector(".drawing-pad-ink").addEventListener("pointerdown",
+    event => { window.fixture.lastPenId = event.pointerId; }, { once: true }));
+  await rapidPen.send("Input.dispatchMouseEvent", { type: "mousePressed", x: penBox.x + 120, y: penBox.y + 160,
+    button: "left", buttons: 1, pointerType: "pen", force: .8 });
+  const firstContact = await ink();
+  await run(() => {
+    const canvas = document.querySelector(".drawing-pad-ink"), rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: window.fixture.lastPenId,
+      pointerType: "pen", pressure: .5, buttons: 1, clientX: rect.x + 190, clientY: rect.y + 160 }));
+  });
+  assert.ok(await ink() > firstContact, "the fresh contact draws even when the previous pen release is missing");
+  await rapidPen.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: penBox.x + 190, y: penBox.y + 160,
+    button: "left", pointerType: "pen", force: 0 });
+  await button("Undo"); assert.equal(await ink(), firstContact, "the two contacts have independent Undo entries");
+  await button("Undo"); assert.equal(await ink(), 0);
+  await rapidPen.detach();
+  group("a fresh pen contact recovers from a missing release without a second touch");
+
+  const touchCamera = await page.createCDPSession();
+  const camera = () => run(() => {
+    const matrix = document.querySelector(".drawing-pad-ink").getContext("2d").getTransform();
+    return { scale: matrix.a, x: matrix.e };
+  });
+  const initialCamera = await camera(), touchX = Math.round(penBox.x + 150), touchY = Math.round(penBox.y + 180);
+  const contact = (id, x) => ({ id, x, y: touchY, radiusX: 6, radiusY: 6 });
+  const touch = (type, ...touchPoints) => touchCamera.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const settledFrame = () => run(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await touch("touchStart", contact(1, touchX));
+  await touch("touchMove", contact(1, touchX + 40));
+  await touch("touchEnd");
+  await settledFrame();
+  assert.ok((await camera()).x > initialCamera.x, "a finger can pan immediately after a Pencil lift");
+  await touch("touchStart", contact(1, touchX), contact(2, touchX + 75));
+  await touch("touchMove", contact(1, touchX - 30), contact(2, touchX + 105));
+  await touch("touchEnd");
+  await settledFrame();
+  assert.ok((await camera()).scale > initialCamera.scale, "spreading two fingers zooms in");
+  await touch("touchStart", contact(1, touchX - 30), contact(2, touchX + 105));
+  await touch("touchMove", contact(1, touchX), contact(2, touchX + 75));
+  await touch("touchEnd");
+  await settledFrame();
+  assert.ok(Math.abs((await camera()).scale - initialCamera.scale) < 0.02, "pinching zooms back out");
+  await touchCamera.detach();
+  await close(); await open();
+  group("a finger pans after a pen lift and a two-finger pinch zooms in and out");
+
+
   await call("setHistory", "practice", pose("p1"));
   const problem = { type: "thinking", expanded: true, problem: { statement: "Compute $\\frac{1}{2}+\\frac{1}{2}$.", occurrence: occurrence("p1") }, draft: { thinking: "" } };
   await call("navigate", "practice", "practice", problem); await open(); await stroke(); const practiceInk = await ink();

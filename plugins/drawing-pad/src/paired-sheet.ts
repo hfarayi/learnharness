@@ -34,7 +34,7 @@ export function mountPairedSheet(container: HTMLElement, ctx: PluginFrontendCont
   const mounted = mountSheet(container, ctx, sheets, state, input, signal, () => {
     panel.hidden = !panel.hidden;
     if (!panel.hidden && !stop) void pair();
-  });
+  }, true);
   container.append(panel);
   const close = () => {
     attempt++; stop?.(); stop = undefined;

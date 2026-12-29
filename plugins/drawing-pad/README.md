@@ -88,8 +88,11 @@ sudo ufw status numbered
 - [ ] Draw slowly with light and heavy Pencil pressure. The laptop shows the
   stroke before the Pencil lifts. Rest your palm while drawing and verify that
   it neither inks nor moves the view.
-- [ ] Pan with one finger and pinch with two. The page itself stays fixed without
-  scrolling or rubber-banding. Check Eraser, Undo and Clear in both directions.
+- [ ] Draw several short Pencil strokes in quick succession. Each new stroke
+  starts on the first contact.
+- [ ] Pan with one finger immediately after lifting the Pencil. Pinch with two
+  fingers or tap **−** and **+** to zoom out and in. The page stays fixed while
+  moving the drawing. Check Eraser, Undo and Clear in both directions.
 - [ ] Lock the iPad for at least 30 seconds. Draw on the laptop while it sleeps.
   Wake Safari and verify that both sides catch up. Toggle Wi-Fi off, draw while
   disconnected, then turn Wi-Fi back on and check that queued ink arrives once.
