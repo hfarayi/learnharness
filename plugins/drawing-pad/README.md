@@ -15,6 +15,87 @@ This source project is reference material, not an installable Community copy.
 needs its own manifest/folder ID and a review of conflicting contribution, tool and
 fence names. Do not install this build into a Community `plugins/drawing-pad/` folder.
 
+## Live iPad pairing on Linux
+
+This fork is based on LearnHarness v0.9.3. Pairing is part of the bundled Drawing
+Pad plugin. The iPad page uses the same pad, world coordinates, and frozen
+question image. Each display has its own pan and zoom.
+
+Close the existing LearnHarness instance before copying its data. Run from the
+fork checkout with Node.js 24 or later. Set `profile` to the current
+`LH_DATA_DIR` or the desktop profile's `data` directory. Keep your backup
+private because it contains your sessions.
+
+```bash
+npm ci
+npm run plugins:setup
+
+profile="$HOME/.local/share/learnharness/data"
+umask 077
+backup=$(mktemp -d "$HOME/learnharness-backup.XXXXXXXX")
+trial=$(mktemp -d "$HOME/learnharness-pad-trial.XXXXXXXX")
+cp -a "$profile" "$backup/data"
+diff -qr "$profile" "$backup/data"
+cp -a "$backup/data" "$trial/data"
+printf '{}\n' > "$trial/auth.json"
+ip -4 -br addr
+```
+
+Set `LH_DRAW_PAD_HOST` to the laptop's Wi-Fi or LAN IPv4 address. Leave the main
+app on localhost. Open the existing session in the trial app and enable Drawing
+Pad under **Settings → Core plugins** if needed.
+
+```bash
+LH_DATA_DIR="$trial/data" LH_AUTH_FILE="$trial/auth.json" \
+  LH_DRAW_PAD_HOST=192.168.1.23 LH_DRAW_PAD_PORT=47930 npm run dev
+```
+
+Open `http://localhost:3000` on the laptop, choose **Draw → Pair iPad**, and
+scan the code with the iPad Camera. Keep the laptop's pad open and the same
+session active. **End pairing** or closing the pad revokes the code. For a
+same-laptop smoke test, use `LH_DRAW_PAD_HOST=127.0.0.1` and open **Open companion
+pad** in a second window. The trial uses an empty provider-key file. Use the
+fork's model settings to configure a vision-capable model for a real submission.
+
+### Firewall
+
+Use a trusted private network. The pad uses HTTP and WS, so the token and pad
+traffic travel without encryption on the LAN. Keep port 47930 off public
+interfaces and router forwards. The listener serves the pad shell and assets
+plus the authenticated drawing WebSocket. A QR code grants editing access to
+that paired pad until revoked.
+
+With UFW active and incoming traffic denied by default, allow just the iPad's
+Wi-Fi IP on the laptop's LAN interface. Substitute your device addresses and
+interface. If you have an existing wider rule for the port, remove that rule.
+[Ubuntu UFW documentation](https://documentation.ubuntu.com/server/how-to/security/firewalls/).
+
+```bash
+sudo ufw allow in on wlp2s0 from 192.168.1.42 to 192.168.1.23 port 47930 proto tcp
+sudo ufw status numbered
+```
+
+### Apple Pencil and Safari checklist
+
+- [ ] Scan the QR code on the same Wi-Fi. Safari shows the full-screen pad and
+  its tools. Opening the companion base URL without the code shows a pairing
+  prompt. An ended pairing cannot reconnect.
+- [ ] Rotate between portrait and landscape, then resize Safari in Split View.
+  The canvas fills the window, the buttons remain reachable, and strokes keep
+  their proportions against the frozen question image.
+- [ ] Draw slowly with light and heavy Pencil pressure. The laptop shows the
+  stroke before the Pencil lifts. Rest your palm while drawing and verify that
+  it neither inks nor moves the view.
+- [ ] Pan with one finger and pinch with two. The page itself stays fixed without
+  scrolling or rubber-banding. Check Eraser, Undo and Clear in both directions.
+- [ ] Lock the iPad for at least 30 seconds. Draw on the laptop while it sleeps.
+  Wake Safari and verify that both sides catch up. Toggle Wi-Fi off, draw while
+  disconnected, then turn Wi-Fi back on and check that queued ink arrives once.
+- [ ] Draw on the iPad and send text in a teaching session, then try a written
+  answer or practice response. Check that the submitted PNG contains the
+  synchronized ink. Teaching acceptance clears the sent draft and practice
+  retains it according to the existing rules.
+
 ## Behavior
 
 - The **Draw** icon in teaching/practice top bars toggles the pad. The tooltip,
@@ -47,9 +128,10 @@ fence names. Do not install this build into a Community `plugins/drawing-pad/` f
   pans with any selected tool; release or cancellation ends that gesture without
   switching tools, drawing/erasing, or adding an Undo entry. Pointer capture keeps
   panning/release working outside the canvas. Stylus-eraser behavior is unchanged.
-  No zoom or Redo.
+  Touch pinch zooms the local view. Redo is unavailable.
 - Pen, whole-stroke Eraser, Undo, and Clear reuse the
-  handwriting contribution's pressure-sensitive pen/mouse mechanics. Touch is ignored.
+  handwriting contribution's pressure-sensitive pen/mouse mechanics. Fingers
+  move the local camera and Pencil gestures suppress touch input.
   Pen, Eraser, Hand, and Undo are icon-only controls with accessible names and tooltips;
   Clear remains text. Controls form a compact top-left floating cluster, not a reserved
   toolbar row: the canvas fills the surface, and transparent gaps/padding pass pointer
@@ -91,7 +173,8 @@ fence names. Do not install this build into a Community `plugins/drawing-pad/` f
   learner-content interception. Image-only pending ordinary input is content, not a
   control-only Next. Accepted image bytes are handled/stored by the host.
 - Each session's sheet lives only in this app window's memory across navigation.
-  Reload/restart/disable loses unsent work. No editable draft persistence.
+  Paired drafts also live in the laptop relay while the pairing is active. The
+  companion queues unacknowledged edits for reconnect in Safari session storage.
 
 ## Keyboard shortcuts
 

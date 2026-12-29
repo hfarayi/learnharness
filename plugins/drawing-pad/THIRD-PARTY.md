@@ -42,3 +42,9 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## Companion pairing
+
+The relay bundles [ws](https://github.com/websockets/ws) (MIT) for WebSockets and
+[node-qrcode](https://github.com/soldair/node-qrcode) (MIT) to generate pairing
+codes locally. Their licenses ship in `dist/licenses/`.

@@ -24,7 +24,7 @@ export function referenceFor(input: PluginSessionViewInput): Reference | undefin
       question.mode !== "text" && question.kind === "ask" ? { extra: "Other…" } : {}),
   };
 }
-export function mountReference(root: HTMLElement, ctx: PluginFrontendContext, reference: Reference, signal: AbortSignal): {
+export function mountReference(root: HTMLElement, ctx: { ui: Pick<PluginFrontendContext["ui"], "mountMarkdown"> }, reference: Reference, signal: AbortSignal): {
   slots: HTMLElement[]; dispose(): void;
 } {
   const handles: { dispose(): void }[] = [];

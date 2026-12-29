@@ -4,6 +4,7 @@ import { exportSheet } from "./capture.ts";
 import { acceptedPoseKeys, occurrenceKey, parsePoseResponse } from "./poses.ts";
 import { colorError, imageScaleError, parseSettings, type Settings } from "./settings.ts";
 import { mountSheet, type MountedSheet } from "./sheet.ts";
+import { mountPairedSheet } from "./paired-sheet.ts";
 import { Sheets, type SessionSheet } from "./state.ts";
 import { appendDrawing } from "./submission.ts";
 import { PEN } from "./icons.ts";
@@ -23,6 +24,8 @@ interface PagePad {
 }
 export async function activate(ctx: PluginFrontendContext): Promise<() => void> {
   let disposed = false, open: OpenPad | undefined, current: Settings | undefined;
+  let pairing = false;
+  const mount = (...args: Parameters<typeof mountPairedSheet>) => (pairing ? mountPairedSheet : mountSheet)(...args);
   let pageWindow: PluginPageWindowRegistration | undefined;
   const pagePads = new Map<PluginSurfaceTarget, PagePad>();
   const pendingOpens = new WeakSet<PluginSurfaceTarget>();
@@ -68,7 +71,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     pageSessions.set(path, sessionId);
     sheets.observePoses(state, acceptedPoseKeys(view.messages), !hadState);
     sheets.dropUntouched(state);
-    const mounted = mountSheet(container, ctx, sheets, state, view.input, signal);
+    const mounted = mount(container, ctx, sheets, state, view.input, signal);
     if (signal.aborted || disposed) { mounted.dispose(); return; }
     const pad: PagePad = { session: state, signal, mounted };
     pagePads.set(target, pad);
@@ -122,7 +125,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
         title: "Drawing pad", background: "opaque",
         content(container, signal) {
           if (pad.closed || signal.aborted) return;
-          const mounted = mountSheet(container, ctx, sheets, state, context.view.input, signal);
+          const mounted = mount(container, ctx, sheets, state, context.view.input, signal);
           pad.mounted = mounted;
           return () => {
             mounted.dispose();
@@ -225,7 +228,14 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
   let settingsRead: Promise<void> = Promise.resolve();
   function refreshSettings(): Promise<void> {
     settingsRead = settingsRead.catch(() => {}).then(async () => {
-      if (!disposed && !ctx.signal.aborted) applySettings(await ctx.call("get-settings"));
+      if (!disposed && !ctx.signal.aborted) {
+        const value = await ctx.call("get-settings");
+        if (value && typeof value === "object" && "pairing" in value) {
+          const { pairing: enabled, ...settings } = value;
+          pairing = enabled === true;
+          applySettings(settings);
+        } else { pairing = false; applySettings(value); }
+      }
     });
     return settingsRead;
   }

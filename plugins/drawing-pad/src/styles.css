@@ -35,3 +35,37 @@
 .drawing-pad-reference-option-body { flex-grow: 1; }
 .drawing-pad-reference-description { font-size: 11px; color: var(--muted-foreground); }
 .drawing-pad-reference-extra { border-style: dashed; color: var(--muted-foreground); }
+
+.drawing-pad-pair {
+  position: absolute; z-index: 2; top: 56px; left: 12px; max-width: calc(100% - 24px);
+  max-height: calc(100% - 64px); overflow: auto; padding: 12px;
+  background: var(--background); color: var(--foreground); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 4px 16px #0004;
+}
+.drawing-pad-pair img { display: block; width: min(256px, 100%); }
+.drawing-pad-pair img[hidden] { display: none; }
+.drawing-pad-pair a { text-decoration: underline; margin-right: 12px; }
+
+html.drawing-pad-companion, .drawing-pad-companion body {
+  position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; margin: 0;
+  touch-action: none; -webkit-user-select: none; user-select: none;
+  background: #191919; color: #eee; font: 16px system-ui, sans-serif;
+  --background: #191919; --foreground: #eee;
+}
+.drawing-pad-companion main { position: absolute; inset: 0; }
+.drawing-pad-companion .drawing-pad-tools {
+  box-sizing: border-box; flex-wrap: wrap; max-width: 100%; gap: 4px;
+  padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) 4px max(4px, env(safe-area-inset-left));
+}
+.drawing-pad-companion button {
+  min-width: 44px; min-height: 44px; display: grid; place-items: center;
+  background: #292929; color: #eee; border: 1px solid #737373; border-radius: 6px;
+  padding: 0 8px; font: inherit; touch-action: manipulation;
+}
+.drawing-pad-companion button[data-variant="secondary"] { background: #eee; color: #191919; }
+.drawing-pad-companion button:disabled { opacity: .6; }
+.drawing-pad-companion button svg { width: 20px; height: 20px; }
+.drawing-pad-companion #connection {
+  position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; right: 8px;
+  padding: 8px; color: #eee; background: #191919; text-align: center; pointer-events: none;
+}

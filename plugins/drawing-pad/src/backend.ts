@@ -3,9 +3,10 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import { DEFAULT_SETTINGS, parseColorChange, parseImageScaleChange, parseSettings, type Settings } from "./settings.ts";
+import { padListener } from "./live-server.ts";
 import { acceptedPoseKeys } from "./poses.ts";
 
-/** The backend stores preferences only. Editable drawings never leave window memory. */
+/** Only preferences are persisted by the backend. Paired drafts live in memory. */
 export function activate(ctx: PluginBackendContext): () => void {
   const file = path.join(ctx.dataDirectory, "settings.json");
   let settings: Settings;
@@ -18,7 +19,21 @@ export function activate(ctx: PluginBackendContext): () => void {
   const assertActive = () => {
     if (disposed || ctx.signal.aborted) throw new Error("Drawing Pad is disabled.");
   };
-  const get = ctx.handle("get-settings", () => { assertActive(); return { ...settings }; });
+  const host = process.env.LH_DRAW_PAD_HOST;
+  let listener: ReturnType<typeof padListener> | undefined;
+  const get = ctx.handle("get-settings", () => { assertActive(); return { ...settings, ...(host ? { pairing: true } : {}) }; });
+  const pair = ctx.handle("pair-pad", async () => {
+    assertActive();
+    if (!host) throw new Error("Set LH_DRAW_PAD_HOST to enable iPad pairing.");
+    listener ??= padListener(host, Number(process.env.LH_DRAW_PAD_PORT ?? 47930), __dirname);
+    try { return await listener.pair(); }
+    catch (error) { listener.close(); listener = undefined; throw error; }
+  });
+  const unpair = ctx.handle("unpair-pad", input => {
+    assertActive();
+    if (typeof input !== "string") throw new Error("Missing pairing owner token.");
+    listener?.stop(input);
+  });
   const poses = ctx.handle("get-session-poses", input => {
     assertActive();
     if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 1 ||
@@ -48,6 +63,7 @@ export function activate(ctx: PluginBackendContext): () => void {
   return () => {
     if (disposed) return;
     disposed = true;
-    get(); set(); scale(); poses();
+    listener?.close();
+    get(); set(); scale(); poses(); pair(); unpair();
   };
 }

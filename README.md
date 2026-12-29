@@ -22,6 +22,10 @@ Instead of just giving you an explanation, it uses your answers and thinking to 
 
 ![LearnHarness teaching session](docs/assets/teaching-session.png)
 
+## Live Drawing Pad on iPad
+
+See the [Drawing Pad README](plugins/drawing-pad/README.md#live-ipad-pairing-on-linux) for Linux startup, firewall setup, and the Safari and Apple Pencil checklist.
+
 ## How it works
 
 1. **Measure.** Before teaching, the agent finds where your understanding ends on each part the lesson depends on. Your answers, confidence, and thinking show it where to start.
